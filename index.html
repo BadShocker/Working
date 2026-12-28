@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Le mie giornate</title>
+<meta name="claude:search" content="Registro mensile delle giornate lavorate per preparare la fattura. Per ogni giorno si sceglie l'attività e l'eventuale viaggio, e la pagina calcola giorni e importi per voce. Stile quaderno a quadretti.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap">
+<style>
+/* quaderno a quadretti: totale fisso in alto, una riga per giorno */
+:root{--bg:#f3f5f6;--grid:#dde4e8;--card:#fff;--fg:#1c2733;--mut:#5d6b78;--line:#cfd8df;--ink:#1f4fa8;--on:#fff;--we:#e9eef2;--warn:#a34a00}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12171d;--grid:#1c232b;--card:#1a212a;--fg:#e7edf2;--mut:#98a6b3;--line:#323d49;--ink:#8ab0ff;--on:#0e1622;--we:#222b35;--warn:#ffb26b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12171d;--grid:#1c232b;--card:#1a212a;--fg:#e7edf2;--mut:#98a6b3;--line:#323d49;--ink:#8ab0ff;--on:#0e1622;--we:#222b35;--warn:#ffb26b;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg) linear-gradient(var(--grid) 1px,transparent 1px) 0 0/22px 22px;color:var(--fg);font:16px/1.4 Barlow,system-ui,sans-serif;background-color:var(--bg)}
+main{max-width:1120px;margin:auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px 40px}
+header{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5;padding-block:8px;border-bottom:2px solid var(--ink)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:10}
+.row{display:flex;gap:8px;align-items:center}
+button,select,input{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:6px;min-height:42px;padding:0 10px;min-width:0}
+button{cursor:pointer;font-weight:500}
+:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+button:disabled,select:disabled{opacity:.5}
+#month{flex:1;text-align:center;font-weight:600}
+.total{justify-content:space-between;margin-top:8px}
+.big{font:700 34px/1 "Barlow Condensed",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+.mut{color:var(--mut);font-size:14px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+nav button[aria-selected="true"],.primary,.trip[aria-pressed="true"]{background:var(--ink);color:var(--on);border-color:var(--ink)}
+#status{min-height:20px;margin-block:6px}
+.day{display:grid;grid-template-columns:40px minmax(0,1fr);gap:8px;padding-block:8px;border-bottom:1px solid var(--line)}
+.num{font:700 24px/1 "Barlow Condensed",sans-serif;text-align:center;padding-top:5px}
+.num small{display:block;font:500 12px Barlow,sans-serif;color:var(--mut);margin-top:3px}
+.we .num{background:var(--we);border-radius:6px;padding-bottom:4px}
+.stack{display:flex;flex-direction:column;gap:6px;min-width:0}
+.stack select{flex:1}
+.amt{width:92px;text-align:right}
+.lab{flex:1}
+.warn{color:var(--warn)}
+#sum,#voci{max-width:640px;margin-inline:auto}
+.col{min-width:0}
+@media (min-width:700px){#days:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+ .day{grid-template-columns:28px minmax(0,1fr);gap:6px}
+ .stack select{font-size:14px;padding:0 6px}
+ .stack button{font-size:14px}
+ .stack .row{flex-wrap:wrap}
+ .amt{width:76px}}
+.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px}
+.box h2{font:700 22px "Barlow Condensed",sans-serif;margin:0;flex:1}
+.box .row{justify-content:space-between;flex-wrap:wrap}
+.voce input:first-child{flex:1}
+.voce{margin-bottom:8px}
+textarea{width:100%;min-height:150px;font:14px/1.4 Barlow,sans-serif;background:var(--card);color:var(--fg)}
+</style>
+<style>:root{padding-block:env(safe-area-inset-top,0px) env(safe-area-inset-bottom,0px)}body{margin:0;min-height:100vh}[hidden]{display:none!important}</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="row"><button id="prev" aria-label="Mese precedente">‹</button><input type="month" id="month" aria-label="Mese"><button id="next" aria-label="Mese successivo">›</button></div>
+ <div class="row total"><span class="mut" id="count"></span><span class="big" id="tot"></span></div>
+ <nav><button data-tab="days">Giorni</button><button data-tab="sum">Riepilogo</button><button data-tab="voci">Voci</button></nav>
+</header>
+<div id="status" class="mut" role="status">Carico i dati…</div>
+<section id="days"></section>
+<section id="sum" hidden></section>
+<section id="voci" hidden></section>
+</main>
+<script>
+const PRE="giornate:";
+function localDb(){try{localStorage.setItem(PRE+"test","1");localStorage.removeItem(PRE+"test")}catch(e){return null}
+ return{doc:path=>({
+  set:async d=>localStorage.setItem(PRE+path,JSON.stringify(d)),
+  onSnapshot:(ok,ko)=>{let on=true;queueMicrotask(()=>{if(!on)return;try{const r=localStorage.getItem(PRE+path);const d=r?JSON.parse(r):null;ok({exists:!!d,data:()=>d})}catch(e){ko(e)}});return()=>{on=false}}
+ })}}
+function exportData(){
+ const all={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith(PRE+"app/"))all[k.slice(PRE.length)]=JSON.parse(localStorage.getItem(k))}
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(all)],{type:"application/json"}));a.download="giornate-backup.json";document.body.append(a);a.click();a.remove();
+}
+async function importData(file){
+ try{const all=JSON.parse(await file.text());const keys=Object.keys(all).filter(k=>/^app\/(voci|m-\d{4}-\d{2})$/.test(k));
+  if(!keys.length)throw 0;
+  if(!confirm("Importare il backup? I mesi presenti nel file sostituiscono quelli salvati qui."))return;
+  for(const k of keys)localStorage.setItem(PRE+k,JSON.stringify(all[k]));location.reload();
+ }catch(e){status("File di backup non valido.",true)}
+}
+const $=id=>document.getElementById(id);
+const DEF={list:[],trip:0};
+const eur=v=>new Intl.NumberFormat("it-IT",{style:"currency",currency:"EUR",useGrouping:"always",minimumFractionDigits:v%1?2:0}).format(v);
+const el=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props)){if(k in e)e[k]=v;else e.setAttribute(k,v)}e.append(...kids);return e};
+const copy=o=>JSON.parse(JSON.stringify(o));
+const now=new Date();
+let ym=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
+let voci=copy(DEF),month={days:{}},db=null,unsub=null,ready={v:false,m:false},tab="days",delId=null;
+const pending={},busy={},timers={};
+
+function status(t,w){$("status").textContent=t;$("status").className=w?"warn":"mut"}
+function save(path,data){
+ if(!db)return;
+ pending[path]=copy(data);status("Salvo…");
+ clearTimeout(timers[path]);timers[path]=setTimeout(()=>flush(path),400);
+}
+async function flush(path){
+ if(busy[path]||!pending[path])return;
+ busy[path]=true;const data=pending[path];delete pending[path];
+ try{await db.doc(path).set(data);if(!pending[path])status("Salvato")}
+ catch(e){if(!pending[path])pending[path]=data;status("Non salvato. Controlla la connessione e modifica di nuovo una voce.",true);busy[path]=false;return}
+ busy[path]=false;flush(path);
+}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)Object.keys(pending).forEach(flush)});
+
+function listen(path,key,apply){
+ return db.doc(path).onSnapshot(s=>{
+  if(pending[path]||busy[path])return;
+  if(!s.exists&&s.metadata&&s.metadata.fromCache)return;
+  apply(s.exists?copy(s.data()):null);ready[key]=true;
+  if(ready.v&&ready.m&&$("status").textContent==="Carico i dati…")status("");
+  const a=document.activeElement;
+  if(a&&a.tagName==="INPUT"&&a.id!=="month")return;
+  render();
+ },()=>status("Non riesco a leggere i dati. Ricarica la pagina.",true));
+}
+function openMonth(v){
+ if(!/^\d{4}-\d{2}$/.test(v))return;
+ Object.keys(pending).forEach(flush);
+ ym=v;$("month").value=v;month={days:{}};
+ if(unsub)unsub();
+ if(db){ready.m=false;status("Carico i dati…");const key=v;
+  unsub=listen("app/m-"+key,"m",d=>{if(key===ym)month=d&&d.days?d:{days:{}}});}
+ render();
+}
+const shift=n=>{const[y,m]=ym.split("-").map(Number);const d=new Date(y,m-1+n,1);openMonth(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"))};
+
+const day=n=>month.days[n]||{items:[]};
+function setDay(n,d){
+ if(!d.items.length&&!d.t)delete month.days[n];else month.days[n]=d;
+ save("app/m-"+ym,month);render();
+}
+const snap=id=>{const v=voci.list.find(x=>x.id===id);return{v:v.id,n:v.n,p:v.p}};
+const num=s=>{const v=parseFloat(String(s).replace(",","."));return isFinite(v)&&v>=0?Math.round(v*100)/100:null};
+
+function totals(){
+ const groups=new Map();let worked=0,trips=[],tripSum=0,missing=[],total=0;
+ const last=new Date(...ym.split("-").map(Number),0).getDate();
+ for(let n=1;n<=last;n++){const d=day(n);
+  if(d.items.length)worked++;
+  for(const it of d.items){const k=it.v+"|"+it.n+"|"+it.p;const g=groups.get(k)||{n:it.n,p:it.p,days:[]};g.days.push(n);groups.set(k,g);total+=it.p}
+  if(d.t){trips.push(n);if(d.t.a==null)missing.push(n);else{tripSum+=d.t.a;total+=d.t.a}}
+ }
+ return{groups:[...groups.values()],worked,trips,tripSum,missing,total,last};
+}
+
+function picker(n,i,it){
+ const d=day(n);
+ const s=el("select",{id:"s"+n+"-"+i,"aria-label":"Attività del giorno "+n,disabled:!(ready.v&&ready.m)});
+ s.append(el("option",{value:""},"// Non lavorato"));
+ let match="";
+ for(const v of voci.list){s.append(el("option",{value:v.id},v.n+" · "+eur(v.p)));if(it&&it.v===v.id&&it.p===v.p&&it.n===v.n)match=v.id}
+ if(it&&!match){match="old";s.append(el("option",{value:"old"},it.n+" · "+eur(it.p)+""))}
+ s.value=match;
+ s.onchange=()=>{const c=copy(d);if(!s.value)c.items.splice(i,1);else if(s.value!=="old")c.items[i]=snap(s.value);setDay(n,c)};
+ return s;
+}
+function renderDays(){
+ const box=$("days");const[y,m]=ym.split("-").map(Number);const t=totals();
+ box.replaceChildren();
+ const off=!(ready.v&&ready.m);
+ const cols=[0,1,2].map(()=>el("div",{className:"col"}));box.append(...cols);
+ for(let n=1;n<=t.last;n++){
+  const d=day(n),w=new Date(y,m-1,n).getDay();
+  const stack=el("div",{className:"stack"});
+  const trip=el("button",{className:"trip",disabled:off,"aria-pressed":String(!!d.t),onclick:()=>{const c=copy(d);if(c.t)delete c.t;else c.t={a:voci.trip};setDay(n,c)}},"Viaggio");
+  stack.append(el("div",{className:"row"},picker(n,0,d.items[0])));
+  for(let i=1;i<=d.items.length;i++){
+   if(i<d.items.length)stack.append(el("div",{className:"row"},picker(n,i,d.items[i])));
+  }
+  const actions=el("div",{className:"row"},trip);
+  if(d.items.length&&d.items.length<3&&voci.list.length)actions.append(el("button",{className:"mut",disabled:off,onclick:()=>{const c=copy(d);c.items.push(snap(voci.list[0].id));setDay(n,c)}},"+ voce"));
+  stack.append(actions);
+  if(d.t){
+   const a=el("input",{className:"amt",id:"t"+n,inputMode:"decimal",value:d.t.a==null?"":String(d.t.a).replace(".",","),placeholder:"€","aria-label":"Importo viaggio giorno "+n});
+   a.onchange=()=>{const c=copy(day(n));c.t={a:num(a.value)};month.days[n]=c;save("app/m-"+ym,month);setTimeout(render,0)};
+   stack.append(el("div",{className:"row"},el("span",{className:"lab "+(d.t.a==null?"warn":"mut")},d.t.a==null?"Da calcolare":"Viaggio €"),a));
+  }
+  cols[Math.min(2,Math.floor((n-1)/10))].append(el("div",{className:"day"+(w%6===0?" we":"")},el("div",{className:"num"},String(n),el("small",{},["dom","lun","mar","mer","gio","ven","sab"][w])),stack));
+ }
+}
+function monthName(){const[y,m]=ym.split("-").map(Number);return new Date(y,m-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"})}
+function summaryText(t){
+ const lines=["Riepilogo "+monthName()];
+ for(const g of t.groups)lines.push(`${g.n}: ${g.days.length} × ${eur(g.p)} = ${eur(g.days.length*g.p)} (giorni ${g.days.join(", ")})`);
+ if(t.trips.length)lines.push(`Viaggi: ${t.trips.length} = ${eur(t.tripSum)} (giorni ${t.trips.join(", ")})`);
+ if(t.missing.length)lines.push("Viaggi ancora da calcolare: giorni "+t.missing.join(", "));
+ lines.push("Totale: "+eur(t.total));return lines.join("\n");
+}
+function stale(){
+ return Object.values(month.days).some(d=>d.items.some(it=>{const v=voci.list.find(x=>x.id===it.v);return v&&v.n===it.n&&v.p!==it.p}));
+}
+function card(name,qty,amount,days){
+ return el("div",{className:"box"},el("div",{className:"row"},el("h2",{},name),el("span",{className:"big"},amount)),el("div",{},qty),el("div",{className:"mut"},"Giorni: "+days.join(", ")));
+}
+function renderSum(){
+ const t=totals(),box=$("sum");box.replaceChildren();
+ if(!t.groups.length&&!t.trips.length){box.append(el("div",{className:"box"},"Ancora niente in questo mese. Compila la scheda Giorni."));return}
+ for(const g of t.groups)box.append(card(g.n,`${g.days.length} ${g.days.length===1?"volta":"volte"} × ${eur(g.p)}`,eur(g.days.length*g.p),g.days));
+ if(t.trips.length)box.append(card("Viaggi",t.trips.length+(t.trips.length===1?" viaggio":" viaggi"),eur(t.tripSum),t.trips));
+ if(t.missing.length)box.append(el("p",{className:"warn"},"Il totale non comprende i viaggi da calcolare: giorni "+t.missing.join(", ")+"."));
+ if(stale())box.append(el("p",{},"Alcuni giorni usano prezzi precedenti. "),el("button",{onclick:()=>{for(const d of Object.values(month.days))d.items=d.items.map(it=>voci.list.some(v=>v.id===it.v&&v.n===it.n)?snap(it.v):it);save("app/m-"+ym,month);render()}},"Aggiorna questo mese ai prezzi attuali"));
+ const out=el("textarea",{readOnly:true,hidden:true,"aria-label":"Testo del riepilogo"});
+ const b=el("button",{className:"primary",onclick:async()=>{const s=summaryText(totals());try{await navigator.clipboard.writeText(s);b.textContent="Copiato"}catch(e){out.hidden=false;out.value=s;out.select()}}},"Copia riepilogo");
+ box.append(el("p",{},b),out);
+}
+function saveVoci(){save("app/voci",voci);render()}
+function renderVoci(){
+ const box=$("voci");box.replaceChildren();const off=!ready.v;
+ const list=el("div",{className:"box"});
+ for(const v of voci.list){
+  const n=el("input",{id:"n"+v.id,value:v.n,disabled:off,"aria-label":"Nome voce"});
+  const p=el("input",{id:"p"+v.id,className:"amt",inputMode:"decimal",value:String(v.p).replace(".",","),disabled:off,"aria-label":"Costo in euro"});
+  n.onchange=()=>{if(n.value.trim()){v.n=n.value.trim();save("app/voci",voci)}};
+  p.onchange=()=>{const x=num(p.value);if(x!=null){v.p=x;save("app/voci",voci)}};
+  const del=el("button",{disabled:off,"aria-label":"Elimina "+v.n,onclick:()=>{if(delId!==v.id){delId=v.id;render();return}voci.list=voci.list.filter(x=>x.id!==v.id);delId=null;saveVoci()}},delId===v.id?"Confermi?":"✕");
+  list.append(el("div",{className:"row voce"},n,p,del));
+ }
+ const nn=el("input",{id:"newn",placeholder:"Nuova voce",disabled:off}),np=el("input",{id:"newp",className:"amt",placeholder:"€",inputMode:"decimal",disabled:off});
+ const add=el("button",{className:"primary",disabled:off,onclick:()=>{const x=num(np.value);if(!nn.value.trim()||x==null){status("Scrivi nome e costo della voce.",true);return}voci.list.push({id:"v"+Date.now().toString(36),n:nn.value.trim(),p:x});saveVoci()}},"Aggiungi");
+ list.append(el("div",{className:"row voce"},nn,np),add);
+ const tr=el("input",{id:"tripdef",className:"amt",inputMode:"decimal",value:String(voci.trip).replace(".",","),disabled:off});
+ tr.onchange=()=>{const x=num(tr.value);if(x!=null){voci.trip=x;save("app/voci",voci)}};
+ box.append(list,el("div",{className:"box"},el("div",{className:"row"},el("label",{htmlFor:"tripdef"},"Viaggio, importo proposto (€)"),tr)),el("p",{className:"mut"},"I giorni già compilati conservano il prezzo con cui li hai salvati."));
+ const file=el("input",{type:"file",accept:".json,application/json",hidden:true,onchange:e=>{if(e.target.files[0])importData(e.target.files[0])}});
+ box.append(el("div",{className:"row"},el("button",{onclick:exportData},"Salva backup"),el("button",{onclick:()=>file.click()},"Importa backup"),file));
+}
+function render(){
+ const t=totals();
+ $("tot").textContent=eur(t.total);
+ $("count").textContent=`${t.worked} ${t.worked===1?"giorno lavorato":"giorni lavorati"} · ${t.trips.length} ${t.trips.length===1?"viaggio":"viaggi"}`+(t.missing.length?` (${t.missing.length} da calcolare)`:"");
+ for(const id of["days","sum","voci"])$(id).hidden=id!==tab;
+ document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===tab)));
+ const f=document.activeElement&&document.activeElement.id;
+ ({days:renderDays,sum:renderSum,voci:renderVoci})[tab]();
+ if(f&&$(f))$(f).focus({preventScroll:true});
+}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;delId=null;render()});
+$("prev").onclick=()=>shift(-1);$("next").onclick=()=>shift(1);
+$("month").onchange=e=>openMonth(e.target.value);
+$("month").value=ym;render();
+(async()=>{
+ if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+ db=localDb();
+ if(!db){ready={v:true,m:true};status("Qui non posso salvare: le modifiche si perdono alla chiusura.",true);render();return}
+ listen("app/voci","v",d=>{voci=d&&d.list?d:copy(DEF)});
+ openMonth(ym);
+ setTimeout(()=>{if(!(ready.v&&ready.m))status("I dati non arrivano. Controlla la connessione e ricarica.",true)},10000);
+})();
+</script>
+</body>
+</html>

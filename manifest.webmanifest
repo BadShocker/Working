@@ -1,0 +1,15 @@
+{
+ "name": "Le mie giornate",
+ "short_name": "Giornate",
+ "start_url": "./",
+ "display": "standalone",
+ "background_color": "#f3f5f6",
+ "theme_color": "#1f4fa8",
+ "icons": [
+  {
+   "src": "icon.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}
