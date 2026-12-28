@@ -102,6 +102,16 @@ dialog h2{margin:0 0 12px;font-size:20px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
 .cards .box{margin:0}
 .grand{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+.pick{height:auto}
+button.pick{align-items:stretch;height:auto;min-height:38px;padding:3px 8px;min-width:0;overflow:hidden}
+button.pick b{white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
+.chip{max-width:100%;height:auto;text-align:right;overflow-wrap:anywhere;padding-block:3px}
+.note{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.note[hidden]{display:none}
+.note input{width:100%}
+.note .row input{width:110px;text-align:right}
+.note .row label{margin-right:auto}
+#addnote{margin-top:10px;width:100%}
 </style>
 <style>:root{padding-block:env(safe-area-inset-top,0px) env(safe-area-inset-bottom,0px)}body{margin:0;min-height:100vh}[hidden]{display:none!important}</style>
 </head>
@@ -183,17 +193,17 @@ const snap=id=>{const v=voci.list.find(x=>x.id===id);return{v:v.id,n:v.n,p:v.p}}
 const num=s=>{const v=parseFloat(String(s).replace(",","."));return isFinite(v)&&v>=0?Math.round(v*100)/100:null};
 
 function totals(){
- const groups=new Map();let worked=0,trips=[],tripSum=0,missing=[],total=0;
+ const groups=new Map();let worked=0,trips=[],tripSum=0,total=0;
  const last=new Date(...ym.split("-").map(Number),0).getDate();
  for(let n=1;n<=last;n++){const d=day(n);
   if(d.items.length)worked++;
   for(const it of d.items){const k=it.v+"|"+it.n+"|"+it.p;const g=groups.get(k)||{n:it.n,p:it.p,days:[]};g.days.push(n);groups.set(k,g);total+=it.p}
-  if(d.t){trips.push(n);if(d.t.a==null)missing.push(n);else{tripSum+=d.t.a;total+=d.t.a}}
+  if(d.t){trips.push(n);tripSum+=d.t.a||0;total+=d.t.a||0}
  }
- return{groups:[...groups.values()],worked,trips,tripSum,missing,total,last};
+ return{groups:[...groups.values()],worked,trips,tripSum,total,last};
 }
 
-const CAR='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17H3v-5l2-5h14l2 5v5h-2M9 17h6M3 12h18"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>';
+const noteLabel=t=>[t.x||"Note",t.a==null?"":eur(t.a)].filter(Boolean).join(" · ");
 function holidays(y){
  const a=y%19,b=Math.floor(y/100),c=y%100,h=(19*a+b-Math.floor(b/4)-Math.floor((b-Math.floor((b+8)/25)+1)/3)+15)%30,l=(32+2*(b%4)+2*Math.floor(c/4)-h-c%4)%7,m=Math.floor((a+11*h+22*l)/451),em=Math.floor((h+l-7*m+114)/31),ed=(h+l-7*m+114)%31+1;
  const easter=new Date(y,em-1,ed),mon=new Date(y,em-1,ed+1);
@@ -211,30 +221,35 @@ function dialog(title,body,buttons){
 }
 const closeDlg=()=>$("dlg").close();
 const btn=(text,onclick,cls="")=>el("button",{type:"button",className:cls,onclick},text);
-/* scelta attività: si seleziona e si conferma con OK. current: id voce, "" o "keep" */
-function chooseActivity(title,current,done){
+/* scelta attività e note del giorno: tutto si conferma con OK. day: numero del giorno, assente per più giorni */
+function chooseActivity(title,current,done,day_){
  let choice=current;
  const list=el("div",{className:"opts"});
  const add=(id,name,price)=>{const b=btn("",()=>{choice=id;for(const x of list.children)x.setAttribute("aria-pressed",String(x===b))});
   b.append(el("span",{},name),el("span",{},price));b.setAttribute("aria-pressed",String(choice===id));list.append(b)};
  add("","⛔️ Non lavorato","");
  for(const v of voci.list)add(v.id,v.n,eur(v.p));
- if(!voci.list.length)list.append(el("p",{className:"mut"},"Non ci sono ancora attività. Chiudi e tocca Aggiungi per inserirle."));
- dialog(title,list,[btn("Annulla",closeDlg),btn("OK",()=>{closeDlg();if(choice!=="keep")done(choice)},"primary")]);
+ if(!voci.list.length)list.append(el("p",{className:"mut"},"Non ci sono ancora attività. Chiudi e tocca Aggiungi a database per inserirle."));
+ const body=el("div",{},list);
+ let note=null,has=false,txt,amt;
+ if(day_){
+  note=day(day_).t;has=!!note;
+  txt=el("input",{id:"notetxt",maxLength:80,value:note?.x||"",placeholder:"Scrivi due parole"});
+  amt=el("input",{id:"noteamt",inputMode:"decimal",value:note?(note.a==null?"":String(note.a).replace(".",",")):String(voci.trip||"").replace(".",","),placeholder:"nessuno"});
+  const box=el("div",{className:"note",hidden:!has});
+  const open=btn("+ Note",()=>{has=true;box.hidden=false;open.hidden=true;txt.focus()});open.id="addnote";open.hidden=has;
+  box.append(txt,el("div",{className:"row"},el("label",{htmlFor:"noteamt"},"Importo €"),amt),btn("Togli nota",()=>{has=false;box.hidden=true;open.hidden=false}));
+  body.append(open,box);
+ }
+ dialog(title,body,[btn("Annulla",closeDlg),btn("OK",()=>{closeDlg();done(choice,has?{a:num(amt.value),x:txt.value.trim()}:null)},"primary")]);
 }
-function editItem(n,i){
+function editDay(n,i){
  const it=day(n).items[i];
  const same=it&&voci.list.find(v=>v.id===it.v&&v.n===it.n&&v.p===it.p);
- chooseActivity("Giorno "+n,it?(same?same.id:"keep"):"",id=>{const c=copy(day(n));
-  if(!id)c.items.splice(i,1);else c.items[i]=snap(id);setDay(n,c)});
-}
-function editTrip(n){
- const t=day(n).t;
- const a=el("input",{id:"tripamt",inputMode:"decimal",value:t?(t.a==null?"":String(t.a).replace(".",",")):String(voci.trip||"").replace(".",","),placeholder:"da calcolare"});
- const body=el("div",{className:"row"},el("label",{htmlFor:"tripamt"},"Importo €"),a);
- const buttons=[btn("Annulla",closeDlg),btn("OK",()=>{const c=copy(day(n));c.t={a:num(a.value)};closeDlg();setDay(n,c)},"primary")];
- if(t)buttons.unshift(btn("Togli",()=>{const c=copy(day(n));delete c.t;closeDlg();setDay(n,c)},"left"));
- dialog("Viaggio, giorno "+n,body,buttons);
+ chooseActivity("Giorno "+n,it?(same?same.id:"keep"):"",(id,note)=>{const c=copy(day(n));
+  if(id!=="keep"){if(!id)c.items.splice(i,1);else c.items[i]=snap(id)}
+  if(note)c.t=note;else delete c.t;
+  setDay(n,c)},n);
 }
 /* popup Aggiungi: le modifiche valgono solo premendo OK */
 function editVoci(){
@@ -253,8 +268,8 @@ function editVoci(){
   }};
  draw();
  err=el("p",{className:"warn",role:"alert"});
- const body=el("div",{},el("div",{className:"row voce"},nn,np),rows,el("div",{className:"head"},"Viaggio"),el("div",{className:"row"},el("label",{htmlFor:"tripdef"},"Importo proposto €"),tr),err);
- dialog("Aggiungi attività",body,[btn("Annulla",closeDlg),btn("OK",()=>{
+ const body=el("div",{},el("div",{className:"row voce"},nn,np),rows,el("div",{className:"head"},"Note"),el("div",{className:"row"},el("label",{htmlFor:"tripdef"},"Importo proposto €"),tr),err);
+ dialog("Aggiungi a database",body,[btn("Annulla",closeDlg),btn("OK",()=>{
   const list=[];
   for(const v of draft){const p=num(v.p),n=String(v.n).trim();if(!n||p==null){err.textContent="Ogni attività deve avere nome e costo.";return}list.push({id:v.id,n,p})}
   if(nn.value.trim()||np.value.trim()){const p=num(np.value);if(!nn.value.trim()||p==null){err.textContent="Scrivi nome e costo della nuova attività.";return}list.push({id:"v"+Date.now().toString(36),n:nn.value.trim(),p})}
@@ -262,7 +277,7 @@ function editVoci(){
  },"primary")]);
 }
 function picker(n,i,it){
- const b=el("button",{type:"button",id:"s"+n+"-"+i,className:"pick"+(it?"":" none"),disabled:frozen(),onclick:()=>editItem(n,i)},el("b",{},it?it.n:"⛔️"),...(it?[el("small",{},eur(it.p))]:[]));
+ const b=el("button",{type:"button",id:"s"+n+"-"+i,className:"pick"+(it?"":" none"),disabled:frozen(),onclick:()=>editDay(n,i)},el("b",{},it?it.n:"⛔️"),...(it?[el("small",{},eur(it.p))]:[]));
  b.setAttribute("aria-label",`Giorno ${n}: ${it?it.n:"non lavorato"}`);
  return b;
 }
@@ -276,15 +291,13 @@ function renderDays(){
   const isToday=y===today.getFullYear()&&m===today.getMonth()+1&&n===today.getDate();
   const picks=el("div",{className:"picks"},picker(n,0,d.items[0]));
   for(let i=1;i<d.items.length;i++)picks.append(picker(n,i,d.items[i]));
-  const car=el("button",{className:"icon"+(d.t?" on":""),disabled:off,title:"Viaggio","aria-label":"Viaggio giorno "+n,onclick:()=>editTrip(n)});
-  car.innerHTML=CAR;
-  const line=el("div",{className:"line"},el("div",{className:"num"},String(n),el("small",{},DOW[w])),picks,car);
-  if(d.items.length&&d.items.length<3&&voci.list.length)line.append(el("button",{className:"icon",disabled:off,title:"Seconda attività","aria-label":"Altra attività giorno "+n,onclick:()=>editItem(n,day(n).items.length)},"+"));
+  const line=el("div",{className:"line"},el("div",{className:"num"},String(n),el("small",{},DOW[w])),picks);
+  if(d.items.length&&d.items.length<3&&voci.list.length)line.append(el("button",{className:"icon",disabled:off,title:"Seconda attività","aria-label":"Altra attività giorno "+n,onclick:()=>editDay(n,day(n).items.length)},"+"));
   const row=el("div",{className:"day"+(w===0||hol.has(m+"-"+n)?" sun":w===6?" sat":"")+(isToday?" today":"")+(sel.has(n)?" sel":"")},line);
   if(selecting){row.tabIndex=0;row.setAttribute("role","checkbox");row.setAttribute("aria-checked",String(sel.has(n)));row.id="day"+n;
    row.onclick=()=>{sel.has(n)?sel.delete(n):sel.add(n);render()};
    row.onkeydown=e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();row.onclick()}}}
-  if(d.t)row.append(el("div",{className:"extra"},el("button",{className:"chip"+(d.t.a==null?" warn":""),disabled:off,onclick:()=>editTrip(n)},d.t.a==null?"Viaggio da calcolare":"Viaggio "+eur(d.t.a))));
+  if(d.t)row.append(el("div",{className:"extra"},el("button",{className:"chip",disabled:off,onclick:()=>editDay(n,0)},noteLabel(d.t))));
   cols[Math.min(2,Math.floor((n-1)/10))].append(row);
   if(isToday&&!scrolled&&ready.m){scrolled=true;setTimeout(()=>row.scrollIntoView({block:"nearest"}),0)}
  }
@@ -293,24 +306,16 @@ function renderTools(){
  const box=$("tools"),bulk=$("bulk");box.replaceChildren();bulk.replaceChildren();
  bulk.hidden=!selecting;
  const off=!(ready.v&&ready.m);
- box.append(el("button",{id:"add",className:"primary",disabled:!ready.v,onclick:editVoci},"Aggiungi"));
  if(!locked())box.append(el("button",{id:"multi",disabled:off,onclick:()=>{selecting=!selecting;sel.clear();render()}},selecting?"Annulla selezione":"Seleziona più giorni"));
- box.append(el("button",{id:"lock",disabled:off,onclick:()=>{if(!lockAsk){lockAsk=true;render();return}lockAsk=false;if(locked())delete month.locked;else{month.locked=true;selecting=false;sel.clear()}save("app/m-"+ym,month);render()}},lockAsk?(locked()?"Confermi la riapertura?":"Confermi? Il mese si blocca"):(locked()?"Riapri":"Completato")),
-  el("button",{id:"export",disabled:off,onclick:exportMonth},"Esporta mese"),
-  el("span",{className:"info"},locked()?"✅ Mese completato":""));
+ box.append(el("button",{id:"add",className:"primary",disabled:!ready.v,onclick:editVoci},"Aggiungi a database"),
+  el("button",{id:"lock",disabled:off,onclick:()=>{if(!lockAsk){lockAsk=true;render();return}lockAsk=false;if(locked())delete month.locked;else{month.locked=true;selecting=false;sel.clear()}save("app/m-"+ym,month);render()}},lockAsk?(locked()?"Confermi la riapertura?":"Confermi? Il mese si blocca"):(locked()?"Riapri":"Mese Completo")),
+  el("span",{className:"info"},locked()?"✅ Mese completo":""));
  if(bulk.hidden)return;
  bulk.append(el("span",{},sel.size+(sel.size===1?" giorno":" giorni")),el("button",{id:"bulkgo",className:"primary",disabled:!sel.size,onclick:()=>chooseActivity(sel.size+" giorni",voci.list[0]?.id??"",id=>{
   for(const n of sel){const c=copy(day(n));c.items=id?[snap(id)]:[];if(!c.items.length&&!c.t)delete month.days[n];else month.days[n]=c}
   selecting=false;sel.clear();save("app/m-"+ym,month);render()})},"Scegli attività"));
 }
 function monthName(){const[y,m]=ym.split("-").map(Number);const s=new Date(y,m-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"});return s[0].toUpperCase()+s.slice(1)}
-function summaryText(t){
- const lines=["Riepilogo "+monthName()];
- for(const g of t.groups)lines.push(`${g.n}: ${g.days.length} × ${eur(g.p)} = ${eur(g.days.length*g.p)} (giorni ${g.days.join(", ")})`);
- if(t.trips.length)lines.push(`Viaggi: ${t.trips.length} = ${eur(t.tripSum)} (giorni ${t.trips.join(", ")})`);
- if(t.missing.length)lines.push("Viaggi ancora da calcolare: giorni "+t.missing.join(", "));
- lines.push("Totale: "+eur(t.total));return lines.join("\n");
-}
 /* PDF A4 scritto a mano: nessuna libreria, funziona anche offline */
 function makePdf(t){
  const[y,m]=ym.split("-").map(Number),pages=[];let ops="",top=800;
@@ -319,18 +324,17 @@ function makePdf(t){
  const down=h=>{top-=h;if(top<50){pages.push(ops);ops="";top=800}};
  const line=()=>{ops+=`0.8 G 40 ${top} m 555 ${top} l S 0 G\n`};
  text(40,monthName(),22,true);down(30);
- text(40,"Giorno",10,true);text(110,"Attività",10,true);text(370,"Viaggio",10,true);text(490,"Importo",10,true);down(8);line();down(14);
+ text(40,"Giorno",10,true);text(110,"Attività",10,true);text(370,"Note",10,true);text(490,"Importo",10,true);down(8);line();down(14);
  for(let n=1;n<=t.last;n++){const d=day(n);if(!d.items.length&&!d.t)continue;
   const sum=d.items.reduce((a,i)=>a+i.p,0)+(d.t?.a||0);
   text(40,DOW[new Date(y,m-1,n).getDay()]+" "+n);
   const names=d.items.map(i=>i.n+" "+eur(i.p));
-  text(370,d.t?(d.t.a==null?"da calcolare":eur(d.t.a)):"-");text(490,eur(sum));
-  (names.length?names:["-"]).forEach((s,i)=>{if(i)down(13);text(110,s.slice(0,48))});down(15);
+  text(370,d.t?(d.t.a==null?"sì":eur(d.t.a)):"-");text(490,eur(sum));
+  (names.length?names:["-"]).forEach((s,i)=>{if(i)down(13);text(110,s.slice(0,48))});if(d.t?.x){down(12);text(110,"Nota: "+d.t.x,8)}down(15);
  }
  down(4);line();down(22);text(40,"Riepilogo",14,true);down(20);
  for(const g of t.groups){text(40,g.n.slice(0,48));text(370,`${g.days.length} × ${eur(g.p)}`);text(490,eur(g.days.length*g.p));down(15)}
- if(t.trips.length){text(40,"Viaggi");text(370,String(t.trips.length));text(490,eur(t.tripSum));down(15)}
- if(t.missing.length){text(40,"Esclusi dal totale i viaggi da calcolare: giorni "+t.missing.join(", "));down(15)}
+ if(t.trips.length){text(40,"Note");text(370,String(t.trips.length));text(490,eur(t.tripSum));down(15)}
  down(6);text(40,"Totale",14,true);text(490,eur(t.total),14,true);pages.push(ops);
  const obj=["<< /Type /Catalog /Pages 2 0 R >>",""];
  for(const f of["Helvetica","Helvetica-Bold"])obj.push(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`);
@@ -363,19 +367,17 @@ function renderSum(){
  if(!t.groups.length&&!t.trips.length){box.append(el("div",{className:"box mut"},"Il riepilogo compare quando compili il primo giorno."));return}
  const cards=el("div",{className:"cards"});box.append(cards);
  for(const g of t.groups)cards.append(card(g.n,`${g.days.length} ${g.days.length===1?"volta":"volte"} × ${eur(g.p)}`,eur(g.days.length*g.p),g.days));
- if(t.trips.length)cards.append(card("Viaggi",t.trips.length+(t.trips.length===1?" viaggio":" viaggi"),eur(t.tripSum),t.trips));
+ if(t.trips.length)cards.append(card("Note",t.trips.length+(t.trips.length===1?" nota":" note"),eur(t.tripSum),t.trips));
  box.append(el("div",{className:"box grand"},el("h2",{},"Totale "+monthName()),el("span",{className:"big"},eur(t.total))));
- if(t.missing.length)box.append(el("p",{className:"warn"},"Il totale non comprende i viaggi da calcolare: giorni "+t.missing.join(", ")+"."));
  if(stale()&&!locked())box.append(el("p",{},"Alcuni giorni usano prezzi precedenti. "),btn("Aggiorna questo mese ai prezzi attuali",()=>{for(const d of Object.values(month.days))d.items=d.items.map(it=>voci.list.some(v=>v.id===it.v&&v.n===it.n)?snap(it.v):it);save("app/m-"+ym,month);render()}));
- const out=el("textarea",{readOnly:true,hidden:true,"aria-label":"Testo del riepilogo"});
- const b=btn("Copia riepilogo",async()=>{const s=summaryText(totals());try{await navigator.clipboard.writeText(s);b.textContent="Copiato"}catch(e){out.hidden=false;out.value=s;out.select()}});
- box.append(el("p",{},b),out);
+ const x=btn("Esporta mese",exportMonth,"primary");x.id="export";
+ box.append(el("p",{},x));
 }
 function render(){
  const t=totals();
  $("mname").textContent=monthName();
  $("tot").textContent=eur(t.total);
- $("count").textContent=`${t.worked} ${t.worked===1?"giorno lavorato":"giorni lavorati"} · ${t.trips.length} ${t.trips.length===1?"viaggio":"viaggi"}`+(t.missing.length?` (${t.missing.length} da calcolare)`:"");
+ $("count").textContent=`${t.worked} ${t.worked===1?"giorno lavorato":"giorni lavorati"} · ${t.trips.length} ${t.trips.length===1?"nota":"note"}`;
  const f=document.activeElement&&document.activeElement.id;
  renderTools();renderDays();renderSum();
  if(!$("dlg").open&&f&&$(f))$(f).focus({preventScroll:true});
