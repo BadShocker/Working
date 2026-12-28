@@ -79,6 +79,29 @@ nav button[aria-selected="true"]{background:var(--card)}
 .voce input:first-child{flex:1}
 .voce{margin-bottom:8px}
 textarea{width:100%;min-height:150px;font:inherit;background:var(--card);color:var(--fg)}
+.title{position:relative;flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;border-radius:12px}
+.title h1{margin:0;font-size:28px;line-height:1.1;letter-spacing:-.01em;white-space:nowrap}
+.title input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.title:focus-within{outline:2px solid var(--ink)}
+.tools{justify-content:flex-start}
+.tools .info{margin:0 0 0 auto}
+button.pick{border:0;text-align:left;align-items:flex-start;min-height:38px;width:100%;font-weight:400}
+button.pick:disabled{opacity:1}
+.pick.none b{font-size:14px}
+dialog{width:min(440px,calc(100% - 24px));max-height:85vh;border:0;border-radius:18px;padding:16px;background:var(--card);color:var(--fg)}
+dialog::backdrop{background:rgba(10,14,24,.45)}
+dialog h2{margin:0 0 12px;font-size:20px}
+.opts{display:flex;flex-direction:column;gap:6px}
+.opts button{display:flex;justify-content:space-between;align-items:center;min-height:46px;text-align:left}
+.opts button[aria-pressed="true"]{background:var(--ink);color:var(--on);border-color:var(--ink)}
+.foot{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+.foot button{min-width:96px}
+.foot .left{margin-right:auto}
+.head{font-size:12px;color:var(--mut);margin:12px 0 6px}
+#sum{max-width:none;margin-top:6px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.cards .box{margin:0}
+.grand{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
 </style>
 <style>:root{padding-block:env(safe-area-inset-top,0px) env(safe-area-inset-bottom,0px)}body{margin:0;min-height:100vh}[hidden]{display:none!important}</style>
 </head>
@@ -86,17 +109,16 @@ textarea{width:100%;min-height:150px;font:inherit;background:var(--card);color:v
 <main>
 <header>
  <div class="top">
-  <div class="row months"><button id="prev" aria-label="Mese precedente">‹</button><input type="month" id="month" aria-label="Mese"><button id="next" aria-label="Mese successivo">›</button></div>
+  <div class="row months"><button id="prev" aria-label="Mese precedente">‹</button><div class="title"><h1 id="mname"></h1><input type="month" id="month" aria-label="Scegli il mese"></div><button id="next" aria-label="Mese successivo">›</button></div>
   <div class="row total"><span id="count"></span><span class="big" id="tot"></span></div>
  </div>
- <nav><button data-tab="days">Giorni</button><button data-tab="sum">Riepilogo</button><button data-tab="voci">Voci</button></nav>
  <div class="row tools" id="tools"></div>
 </header>
 <div id="status" class="mut" role="status">Carico i dati…</div>
 <section id="days"></section>
-<section id="sum" hidden></section>
-<section id="voci" hidden></section>
+<section id="sum"></section>
 <div class="row" id="bulk" hidden></div>
+<dialog id="dlg"></dialog>
 </main>
 <script>
 const PRE="giornate:";
@@ -105,17 +127,6 @@ function localDb(){try{localStorage.setItem(PRE+"test","1");localStorage.removeI
   set:async d=>localStorage.setItem(PRE+path,JSON.stringify(d)),
   onSnapshot:(ok,ko)=>{let on=true;queueMicrotask(()=>{if(!on)return;try{const r=localStorage.getItem(PRE+path);const d=r?JSON.parse(r):null;ok({exists:!!d,data:()=>d})}catch(e){ko(e)}});return()=>{on=false}}
  })}}
-function exportData(){
- const all={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith(PRE+"app/"))all[k.slice(PRE.length)]=JSON.parse(localStorage.getItem(k))}
- const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(all)],{type:"application/json"}));a.download="giornate-backup.json";document.body.append(a);a.click();a.remove();
-}
-async function importData(file){
- try{const all=JSON.parse(await file.text());const keys=Object.keys(all).filter(k=>/^app\/(voci|m-\d{4}-\d{2})$/.test(k));
-  if(!keys.length)throw 0;
-  if(!confirm("Importare il backup? I mesi presenti nel file sostituiscono quelli salvati qui."))return;
-  for(const k of keys)localStorage.setItem(PRE+k,JSON.stringify(all[k]));location.reload();
- }catch(e){status("File di backup non valido.",true)}
-}
 const $=id=>document.getElementById(id);
 const DEF={list:[],trip:0};
 const eur=v=>new Intl.NumberFormat("it-IT",{style:"currency",currency:"EUR",useGrouping:"always",minimumFractionDigits:v%1?2:0}).format(v);
@@ -123,7 +134,7 @@ const el=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const[
 const copy=o=>JSON.parse(JSON.stringify(o));
 const now=new Date();
 let ym=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
-let voci=copy(DEF),month={days:{}},db=null,unsub=null,ready={v:false,m:false},tab="days",delId=null,selecting=false,sel=new Set(),openTrip=null,lockAsk=false,bulkVal="",scrolled=false;
+let voci=copy(DEF),month={days:{}},db=null,unsub=null,ready={v:false,m:false},selecting=false,sel=new Set(),lockAsk=false,scrolled=false;
 const pending={},busy={},timers={};
 
 function status(t,w){$("status").textContent=t;$("status").className=w?"warn":"mut"}
@@ -155,7 +166,7 @@ function listen(path,key,apply){
 function openMonth(v){
  if(!/^\d{4}-\d{2}$/.test(v))return;
  Object.keys(pending).forEach(flush);
- ym=v;$("month").value=v;month={days:{}};selecting=false;sel.clear();openTrip=null;lockAsk=false;
+ ym=v;$("month").value=v;month={days:{}};selecting=false;sel.clear();lockAsk=false;if($("dlg").open)$("dlg").close();
  if(unsub)unsub();
  if(db){ready.m=false;status("Carico i dati…");const key=v;
   unsub=listen("app/m-"+key,"m",d=>{if(key===ym)month=d&&d.days?d:{days:{}}});}
@@ -193,16 +204,67 @@ function holidays(y){
 }
 const locked=()=>!!month.locked;
 const frozen=()=>!(ready.v&&ready.m)||locked();
+const DOW=["dom","lun","mar","mer","gio","ven","sab"];
+function dialog(title,body,buttons){
+ const d=$("dlg");d.replaceChildren(el("h2",{},title),body,el("div",{className:"foot"},...buttons));
+ if(!d.open)d.showModal();
+}
+const closeDlg=()=>$("dlg").close();
+const btn=(text,onclick,cls="")=>el("button",{type:"button",className:cls,onclick},text);
+/* scelta attività: si seleziona e si conferma con OK. current: id voce, "" o "keep" */
+function chooseActivity(title,current,done){
+ let choice=current;
+ const list=el("div",{className:"opts"});
+ const add=(id,name,price)=>{const b=btn("",()=>{choice=id;for(const x of list.children)x.setAttribute("aria-pressed",String(x===b))});
+  b.append(el("span",{},name),el("span",{},price));b.setAttribute("aria-pressed",String(choice===id));list.append(b)};
+ add("","⛔️ Non lavorato","");
+ for(const v of voci.list)add(v.id,v.n,eur(v.p));
+ if(!voci.list.length)list.append(el("p",{className:"mut"},"Non ci sono ancora attività. Chiudi e tocca Aggiungi per inserirle."));
+ dialog(title,list,[btn("Annulla",closeDlg),btn("OK",()=>{closeDlg();if(choice!=="keep")done(choice)},"primary")]);
+}
+function editItem(n,i){
+ const it=day(n).items[i];
+ const same=it&&voci.list.find(v=>v.id===it.v&&v.n===it.n&&v.p===it.p);
+ chooseActivity("Giorno "+n,it?(same?same.id:"keep"):"",id=>{const c=copy(day(n));
+  if(!id)c.items.splice(i,1);else c.items[i]=snap(id);setDay(n,c)});
+}
+function editTrip(n){
+ const t=day(n).t;
+ const a=el("input",{id:"tripamt",inputMode:"decimal",value:t?(t.a==null?"":String(t.a).replace(".",",")):String(voci.trip||"").replace(".",","),placeholder:"da calcolare"});
+ const body=el("div",{className:"row"},el("label",{htmlFor:"tripamt"},"Importo €"),a);
+ const buttons=[btn("Annulla",closeDlg),btn("OK",()=>{const c=copy(day(n));c.t={a:num(a.value)};closeDlg();setDay(n,c)},"primary")];
+ if(t)buttons.unshift(btn("Togli",()=>{const c=copy(day(n));delete c.t;closeDlg();setDay(n,c)},"left"));
+ dialog("Viaggio, giorno "+n,body,buttons);
+}
+/* popup Aggiungi: le modifiche valgono solo premendo OK */
+function editVoci(){
+ const draft=copy(voci.list);let err;
+ const rows=el("div",{});
+ const nn=el("input",{id:"newn",placeholder:"Nome attività",ariaLabel:"Nome nuova attività"}),np=el("input",{id:"newp",className:"amt",placeholder:"€",inputMode:"decimal",ariaLabel:"Costo nuova attività"});
+ const tr=el("input",{id:"tripdef",className:"amt",inputMode:"decimal",value:String(voci.trip).replace(".",",")});
+ const draw=()=>{rows.replaceChildren();
+  if(draft.length)rows.append(el("div",{className:"head"},"Attività salvate"));
+  for(const v of draft){
+   const n=el("input",{value:v.n,ariaLabel:"Nome attività",oninput:()=>{v.n=n.value}});
+   const p=el("input",{className:"amt",inputMode:"decimal",value:String(v.p).replace(".",","),ariaLabel:"Costo in euro",oninput:()=>{v.p=p.value}});
+   let ask=false;const del=btn("✕",()=>{if(!ask){ask=true;del.textContent="Elimina?";return}draft.splice(draft.indexOf(v),1);draw()});
+   del.setAttribute("aria-label","Elimina "+v.n);
+   rows.append(el("div",{className:"row voce"},n,p,del));
+  }};
+ draw();
+ err=el("p",{className:"warn",role:"alert"});
+ const body=el("div",{},el("div",{className:"row voce"},nn,np),rows,el("div",{className:"head"},"Viaggio"),el("div",{className:"row"},el("label",{htmlFor:"tripdef"},"Importo proposto €"),tr),err);
+ dialog("Aggiungi attività",body,[btn("Annulla",closeDlg),btn("OK",()=>{
+  const list=[];
+  for(const v of draft){const p=num(v.p),n=String(v.n).trim();if(!n||p==null){err.textContent="Ogni attività deve avere nome e costo.";return}list.push({id:v.id,n,p})}
+  if(nn.value.trim()||np.value.trim()){const p=num(np.value);if(!nn.value.trim()||p==null){err.textContent="Scrivi nome e costo della nuova attività.";return}list.push({id:"v"+Date.now().toString(36),n:nn.value.trim(),p})}
+  voci={list,trip:num(tr.value)??0};closeDlg();save("app/voci",voci);render();
+ },"primary")]);
+}
 function picker(n,i,it){
- const d=day(n);
- const s=el("select",{id:"s"+n+"-"+i,"aria-label":"Attività del giorno "+n,disabled:frozen()});
- s.append(el("option",{value:""},"// Non lavorato"));
- let match="";
- for(const v of voci.list){s.append(el("option",{value:v.id},v.n+" · "+eur(v.p)));if(it&&it.v===v.id&&it.p===v.p&&it.n===v.n)match=v.id}
- if(it&&!match){match="old";s.append(el("option",{value:"old"},it.n+" · "+eur(it.p)))}
- s.value=match;
- s.onchange=()=>{const c=copy(d);if(!s.value)c.items.splice(i,1);else if(s.value!=="old")c.items[i]=snap(s.value);setDay(n,c)};
- return el("label",{className:"pick"+(it?"":" none")},el("b",{},it?it.n:"//"),...(it?[el("small",{},eur(it.p))]:[]),s);
+ const b=el("button",{type:"button",id:"s"+n+"-"+i,className:"pick"+(it?"":" none"),disabled:frozen(),onclick:()=>editItem(n,i)},el("b",{},it?it.n:"⛔️"),...(it?[el("small",{},eur(it.p))]:[]));
+ b.setAttribute("aria-label",`Giorno ${n}: ${it?it.n:"non lavorato"}`);
+ return b;
 }
 function renderDays(){
  const box=$("days");const[y,m]=ym.split("-").map(Number);const t=totals(),hol=holidays(y);
@@ -214,48 +276,81 @@ function renderDays(){
   const isToday=y===today.getFullYear()&&m===today.getMonth()+1&&n===today.getDate();
   const picks=el("div",{className:"picks"},picker(n,0,d.items[0]));
   for(let i=1;i<d.items.length;i++)picks.append(picker(n,i,d.items[i]));
-  const car=el("button",{className:"icon"+(d.t?" on":""),disabled:off,title:"Viaggio","aria-label":"Viaggio giorno "+n,onclick:()=>{
-   if(!d.t){const c=copy(d);c.t={a:voci.trip};openTrip=n;setDay(n,c)}else{openTrip=openTrip===n?null:n;render()}}});
+  const car=el("button",{className:"icon"+(d.t?" on":""),disabled:off,title:"Viaggio","aria-label":"Viaggio giorno "+n,onclick:()=>editTrip(n)});
   car.innerHTML=CAR;
-  const line=el("div",{className:"line"},el("div",{className:"num"},String(n),el("small",{},["dom","lun","mar","mer","gio","ven","sab"][w])),picks,car);
-  if(d.items.length&&d.items.length<3&&voci.list.length)line.append(el("button",{className:"icon",disabled:off,title:"Aggiungi voce","aria-label":"Aggiungi voce giorno "+n,onclick:()=>{const c=copy(d);c.items.push(snap(voci.list[0].id));setDay(n,c)}},"+"));
+  const line=el("div",{className:"line"},el("div",{className:"num"},String(n),el("small",{},DOW[w])),picks,car);
+  if(d.items.length&&d.items.length<3&&voci.list.length)line.append(el("button",{className:"icon",disabled:off,title:"Seconda attività","aria-label":"Altra attività giorno "+n,onclick:()=>editItem(n,day(n).items.length)},"+"));
   const row=el("div",{className:"day"+(w===0||hol.has(m+"-"+n)?" sun":w===6?" sat":"")+(isToday?" today":"")+(sel.has(n)?" sel":"")},line);
   if(selecting){row.tabIndex=0;row.setAttribute("role","checkbox");row.setAttribute("aria-checked",String(sel.has(n)));row.id="day"+n;
    row.onclick=()=>{sel.has(n)?sel.delete(n):sel.add(n);render()};
    row.onkeydown=e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();row.onclick()}}}
-  if(d.t&&openTrip===n&&!off&&!selecting){
-   const a=el("input",{id:"t"+n,inputMode:"decimal",value:d.t.a==null?"":String(d.t.a).replace(".",","),placeholder:"€","aria-label":"Importo viaggio giorno "+n});
-   a.onchange=()=>{const c=copy(day(n));if(!c.t)return;c.t={a:num(a.value)};month.days[n]=c;save("app/m-"+ym,month);setTimeout(render,0)};
-   row.append(el("div",{className:"extra"},el("button",{onclick:()=>{const c=copy(day(n));delete c.t;openTrip=null;setDay(n,c)}},"Togli"),a,el("button",{className:"primary",onclick:()=>{openTrip=null;setTimeout(render,0)}},"OK")));
-  }else if(d.t){
-   row.append(el("div",{className:"extra"},el("button",{className:"chip"+(d.t.a==null?" warn":""),disabled:off,onclick:()=>{openTrip=n;render()}},d.t.a==null?"Viaggio da calcolare":"Viaggio "+eur(d.t.a))));
-  }
+  if(d.t)row.append(el("div",{className:"extra"},el("button",{className:"chip"+(d.t.a==null?" warn":""),disabled:off,onclick:()=>editTrip(n)},d.t.a==null?"Viaggio da calcolare":"Viaggio "+eur(d.t.a))));
   cols[Math.min(2,Math.floor((n-1)/10))].append(row);
   if(isToday&&!scrolled&&ready.m){scrolled=true;setTimeout(()=>row.scrollIntoView({block:"nearest"}),0)}
  }
 }
 function renderTools(){
  const box=$("tools"),bulk=$("bulk");box.replaceChildren();bulk.replaceChildren();
- box.hidden=tab==="voci";bulk.hidden=!(selecting&&tab==="days");
- if(tab==="voci")return;
+ bulk.hidden=!selecting;
  const off=!(ready.v&&ready.m);
- box.append(el("span",{className:"info"},locked()?"🔒 Mese fatturato":""));
- if(tab==="days"&&!locked())box.append(el("button",{id:"multi",disabled:off,onclick:()=>{selecting=!selecting;sel.clear();openTrip=null;render()}},selecting?"Annulla selezione":"Seleziona più giorni"));
- box.append(el("button",{id:"lock",disabled:off,onclick:()=>{if(!lockAsk){lockAsk=true;render();return}lockAsk=false;if(locked())delete month.locked;else{month.locked=true;selecting=false;sel.clear()}save("app/m-"+ym,month);render()}},lockAsk?(locked()?"Confermi lo sblocco?":"Confermi? Il mese si blocca"):(locked()?"Sblocca":"Segna fatturato")));
+ box.append(el("button",{id:"add",className:"primary",disabled:!ready.v,onclick:editVoci},"Aggiungi"));
+ if(!locked())box.append(el("button",{id:"multi",disabled:off,onclick:()=>{selecting=!selecting;sel.clear();render()}},selecting?"Annulla selezione":"Seleziona più giorni"));
+ box.append(el("button",{id:"lock",disabled:off,onclick:()=>{if(!lockAsk){lockAsk=true;render();return}lockAsk=false;if(locked())delete month.locked;else{month.locked=true;selecting=false;sel.clear()}save("app/m-"+ym,month);render()}},lockAsk?(locked()?"Confermi la riapertura?":"Confermi? Il mese si blocca"):(locked()?"Riapri":"Completato")),
+  el("button",{id:"export",disabled:off,onclick:exportMonth},"Esporta mese"),
+  el("span",{className:"info"},locked()?"✅ Mese completato":""));
  if(bulk.hidden)return;
- const s=el("select",{id:"bulksel","aria-label":"Attività per i giorni selezionati"},el("option",{value:""},"// Non lavorato"),...voci.list.map(v=>el("option",{value:v.id},v.n+" · "+eur(v.p))));
- s.value=voci.list.some(v=>v.id===bulkVal)?bulkVal:"";s.onchange=()=>{bulkVal=s.value};
- bulk.append(el("span",{},sel.size+(sel.size===1?" giorno":" giorni")),s,el("button",{className:"primary",disabled:!sel.size,onclick:()=>{
-  for(const n of sel){const c=copy(day(n));c.items=s.value?[snap(s.value)]:[];if(!c.items.length&&!c.t)delete month.days[n];else month.days[n]=c}
-  selecting=false;sel.clear();save("app/m-"+ym,month);render()}},"Applica"));
+ bulk.append(el("span",{},sel.size+(sel.size===1?" giorno":" giorni")),el("button",{id:"bulkgo",className:"primary",disabled:!sel.size,onclick:()=>chooseActivity(sel.size+" giorni",voci.list[0]?.id??"",id=>{
+  for(const n of sel){const c=copy(day(n));c.items=id?[snap(id)]:[];if(!c.items.length&&!c.t)delete month.days[n];else month.days[n]=c}
+  selecting=false;sel.clear();save("app/m-"+ym,month);render()})},"Scegli attività"));
 }
-function monthName(){const[y,m]=ym.split("-").map(Number);return new Date(y,m-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"})}
+function monthName(){const[y,m]=ym.split("-").map(Number);const s=new Date(y,m-1,1).toLocaleDateString("it-IT",{month:"long",year:"numeric"});return s[0].toUpperCase()+s.slice(1)}
 function summaryText(t){
  const lines=["Riepilogo "+monthName()];
  for(const g of t.groups)lines.push(`${g.n}: ${g.days.length} × ${eur(g.p)} = ${eur(g.days.length*g.p)} (giorni ${g.days.join(", ")})`);
  if(t.trips.length)lines.push(`Viaggi: ${t.trips.length} = ${eur(t.tripSum)} (giorni ${t.trips.join(", ")})`);
  if(t.missing.length)lines.push("Viaggi ancora da calcolare: giorni "+t.missing.join(", "));
  lines.push("Totale: "+eur(t.total));return lines.join("\n");
+}
+/* PDF A4 scritto a mano: nessuna libreria, funziona anche offline */
+function makePdf(t){
+ const[y,m]=ym.split("-").map(Number),pages=[];let ops="",top=800;
+ const enc=s=>[...String(s)].map(c=>c==="€"?"\x80":c==="×"?"\xd7":c.charCodeAt(0)<256?c:(/\s/.test(c)?" ":"?")).join("").replace(/[\\()]/g,"\\$&");
+ const text=(x,str,size=10,bold=false)=>{ops+=`BT /F${bold?2:1} ${size} Tf ${x} ${top} Td (${enc(str)}) Tj ET\n`};
+ const down=h=>{top-=h;if(top<50){pages.push(ops);ops="";top=800}};
+ const line=()=>{ops+=`0.8 G 40 ${top} m 555 ${top} l S 0 G\n`};
+ text(40,monthName(),22,true);down(30);
+ text(40,"Giorno",10,true);text(110,"Attività",10,true);text(370,"Viaggio",10,true);text(490,"Importo",10,true);down(8);line();down(14);
+ for(let n=1;n<=t.last;n++){const d=day(n);if(!d.items.length&&!d.t)continue;
+  const sum=d.items.reduce((a,i)=>a+i.p,0)+(d.t?.a||0);
+  text(40,DOW[new Date(y,m-1,n).getDay()]+" "+n);
+  const names=d.items.map(i=>i.n+" "+eur(i.p));
+  text(370,d.t?(d.t.a==null?"da calcolare":eur(d.t.a)):"-");text(490,eur(sum));
+  (names.length?names:["-"]).forEach((s,i)=>{if(i)down(13);text(110,s.slice(0,48))});down(15);
+ }
+ down(4);line();down(22);text(40,"Riepilogo",14,true);down(20);
+ for(const g of t.groups){text(40,g.n.slice(0,48));text(370,`${g.days.length} × ${eur(g.p)}`);text(490,eur(g.days.length*g.p));down(15)}
+ if(t.trips.length){text(40,"Viaggi");text(370,String(t.trips.length));text(490,eur(t.tripSum));down(15)}
+ if(t.missing.length){text(40,"Esclusi dal totale i viaggi da calcolare: giorni "+t.missing.join(", "));down(15)}
+ down(6);text(40,"Totale",14,true);text(490,eur(t.total),14,true);pages.push(ops);
+ const obj=["<< /Type /Catalog /Pages 2 0 R >>",""];
+ for(const f of["Helvetica","Helvetica-Bold"])obj.push(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`);
+ const kids=[];
+ for(const p of pages){const id=obj.length+1;kids.push(id+" 0 R");
+  obj.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${id+1} 0 R >>`,`<< /Length ${p.length} >>\nstream\n${p}endstream`)}
+ obj[1]=`<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${kids.length} >>`;
+ let out="%PDF-1.4\n";const off=[];
+ obj.forEach((o,i)=>{off.push(out.length);out+=`${i+1} 0 obj\n${o}\nendobj\n`});
+ const x=out.length;
+ out+=`xref\n0 ${obj.length+1}\n0000000000 65535 f \n`+off.map(o=>String(o).padStart(10,"0")+" 00000 n \n").join("")+`trailer\n<< /Size ${obj.length+1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`;
+ return new Blob([Uint8Array.from(out,c=>c.charCodeAt(0))],{type:"application/pdf"});
+}
+let downloads=null;
+async function exportMonth(){
+ const name=monthName()+".pdf",blob=makePdf(totals());
+ if(downloads){try{await downloads.save({filename:name,data:blob})}catch(e){status("PDF non salvato.",true)}return}
+ const file=new File([blob],name,{type:"application/pdf"});
+ if(navigator.maxTouchPoints>1&&navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a",{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();a.remove();
 }
 function stale(){
  return Object.values(month.days).some(d=>d.items.some(it=>{const v=voci.list.find(x=>x.id===it.v);return v&&v.n===it.n&&v.p!==it.p}));
@@ -265,55 +360,35 @@ function card(name,qty,amount,days){
 }
 function renderSum(){
  const t=totals(),box=$("sum");box.replaceChildren();
- if(!t.groups.length&&!t.trips.length){box.append(el("div",{className:"box"},"Ancora niente in questo mese. Compila la scheda Giorni."));return}
- for(const g of t.groups)box.append(card(g.n,`${g.days.length} ${g.days.length===1?"volta":"volte"} × ${eur(g.p)}`,eur(g.days.length*g.p),g.days));
- if(t.trips.length)box.append(card("Viaggi",t.trips.length+(t.trips.length===1?" viaggio":" viaggi"),eur(t.tripSum),t.trips));
+ if(!t.groups.length&&!t.trips.length){box.append(el("div",{className:"box mut"},"Il riepilogo compare quando compili il primo giorno."));return}
+ const cards=el("div",{className:"cards"});box.append(cards);
+ for(const g of t.groups)cards.append(card(g.n,`${g.days.length} ${g.days.length===1?"volta":"volte"} × ${eur(g.p)}`,eur(g.days.length*g.p),g.days));
+ if(t.trips.length)cards.append(card("Viaggi",t.trips.length+(t.trips.length===1?" viaggio":" viaggi"),eur(t.tripSum),t.trips));
+ box.append(el("div",{className:"box grand"},el("h2",{},"Totale "+monthName()),el("span",{className:"big"},eur(t.total))));
  if(t.missing.length)box.append(el("p",{className:"warn"},"Il totale non comprende i viaggi da calcolare: giorni "+t.missing.join(", ")+"."));
- if(stale()&&!locked())box.append(el("p",{},"Alcuni giorni usano prezzi precedenti. "),el("button",{onclick:()=>{for(const d of Object.values(month.days))d.items=d.items.map(it=>voci.list.some(v=>v.id===it.v&&v.n===it.n)?snap(it.v):it);save("app/m-"+ym,month);render()}},"Aggiorna questo mese ai prezzi attuali"));
+ if(stale()&&!locked())box.append(el("p",{},"Alcuni giorni usano prezzi precedenti. "),btn("Aggiorna questo mese ai prezzi attuali",()=>{for(const d of Object.values(month.days))d.items=d.items.map(it=>voci.list.some(v=>v.id===it.v&&v.n===it.n)?snap(it.v):it);save("app/m-"+ym,month);render()}));
  const out=el("textarea",{readOnly:true,hidden:true,"aria-label":"Testo del riepilogo"});
- const b=el("button",{className:"primary",onclick:async()=>{const s=summaryText(totals());try{await navigator.clipboard.writeText(s);b.textContent="Copiato"}catch(e){out.hidden=false;out.value=s;out.select()}}},"Copia riepilogo");
+ const b=btn("Copia riepilogo",async()=>{const s=summaryText(totals());try{await navigator.clipboard.writeText(s);b.textContent="Copiato"}catch(e){out.hidden=false;out.value=s;out.select()}});
  box.append(el("p",{},b),out);
-}
-function saveVoci(){save("app/voci",voci);render()}
-function renderVoci(){
- const box=$("voci");box.replaceChildren();const off=!ready.v;
- const list=el("div",{className:"box"});
- for(const v of voci.list){
-  const n=el("input",{id:"n"+v.id,value:v.n,disabled:off,"aria-label":"Nome voce"});
-  const p=el("input",{id:"p"+v.id,className:"amt",inputMode:"decimal",value:String(v.p).replace(".",","),disabled:off,"aria-label":"Costo in euro"});
-  n.onchange=()=>{if(n.value.trim()){v.n=n.value.trim();save("app/voci",voci)}};
-  p.onchange=()=>{const x=num(p.value);if(x!=null){v.p=x;save("app/voci",voci)}};
-  const del=el("button",{disabled:off,"aria-label":"Elimina "+v.n,onclick:()=>{if(delId!==v.id){delId=v.id;render();return}voci.list=voci.list.filter(x=>x.id!==v.id);delId=null;saveVoci()}},delId===v.id?"Confermi?":"✕");
-  list.append(el("div",{className:"row voce"},n,p,del));
- }
- const nn=el("input",{id:"newn",placeholder:"Nuova voce",disabled:off}),np=el("input",{id:"newp",className:"amt",placeholder:"€",inputMode:"decimal",disabled:off});
- const add=el("button",{className:"primary",disabled:off,onclick:()=>{const x=num(np.value);if(!nn.value.trim()||x==null){status("Scrivi nome e costo della voce.",true);return}voci.list.push({id:"v"+Date.now().toString(36),n:nn.value.trim(),p:x});saveVoci()}},"Aggiungi");
- list.append(el("div",{className:"row voce"},nn,np),add);
- const tr=el("input",{id:"tripdef",className:"amt",inputMode:"decimal",value:String(voci.trip).replace(".",","),disabled:off});
- tr.onchange=()=>{const x=num(tr.value);if(x!=null){voci.trip=x;save("app/voci",voci)}};
- box.append(list,el("div",{className:"box"},el("div",{className:"row"},el("label",{htmlFor:"tripdef"},"Viaggio, importo proposto (€)"),tr)),el("p",{className:"mut"},"I giorni già compilati conservano il prezzo con cui li hai salvati."));
- const file=el("input",{type:"file",accept:".json,application/json",hidden:true,onchange:e=>{if(e.target.files[0])importData(e.target.files[0])}});
- box.append(el("div",{className:"row"},el("button",{onclick:exportData},"Salva backup"),el("button",{onclick:()=>file.click()},"Importa backup"),file));
 }
 function render(){
  const t=totals();
+ $("mname").textContent=monthName();
  $("tot").textContent=eur(t.total);
  $("count").textContent=`${t.worked} ${t.worked===1?"giorno lavorato":"giorni lavorati"} · ${t.trips.length} ${t.trips.length===1?"viaggio":"viaggi"}`+(t.missing.length?` (${t.missing.length} da calcolare)`:"");
- for(const id of["days","sum","voci"])$(id).hidden=id!==tab;
- document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===tab)));
  const f=document.activeElement&&document.activeElement.id;
- renderTools();
- ({days:renderDays,sum:renderSum,voci:renderVoci})[tab]();
- if(f&&$(f))$(f).focus({preventScroll:true});
+ renderTools();renderDays();renderSum();
+ if(!$("dlg").open&&f&&$(f))$(f).focus({preventScroll:true});
 }
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;delId=null;lockAsk=false;selecting=false;sel.clear();render()});
 $("prev").onclick=()=>shift(-1);$("next").onclick=()=>shift(1);
 $("month").onchange=e=>openMonth(e.target.value);
+$("month").onclick=e=>{try{e.target.showPicker()}catch(x){}};
 $("month").value=ym;render();
 (async()=>{
  if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
  db=localDb();
  if(!db){ready={v:true,m:true};status("Qui non posso salvare: le modifiche si perdono alla chiusura.",true);render();return}
+ window.claude?.use("downloads")?.then(x=>{downloads=x});
  listen("app/voci","v",d=>{voci=d&&d.list?d:copy(DEF)});
  openMonth(ym);
  setTimeout(()=>{if(!(ready.v&&ready.m))status("I dati non arrivano. Controlla la connessione e ricarica.",true)},10000);
