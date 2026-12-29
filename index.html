@@ -169,6 +169,22 @@ button.plus:disabled{opacity:.25}
 .grand .total-n{display:flex;align-items:center;gap:12px;margin-left:auto}
 .grand .amount{color:var(--glow);font-size:36px}
 button.tag:disabled{opacity:1}
+/* v8: colonne, pulsanti ai lati, linee sfumate */
+@media (min-width:700px){#days{gap:8px 10px}.day.wide{grid-column:auto}}
+.day{gap:6px;padding:7px 7px 7px 10px}
+.num{width:28px}
+.price{font-size:17px}
+button.tag{padding:2px 9px;font-size:12px}
+button.plus{width:26px}
+.actions{justify-content:space-between}
+.actions button{margin:0}
+#export{margin-left:auto}
+#status[hidden]{display:none}
+.grad{--g:linear-gradient(90deg,var(--c),color-mix(in oklab,var(--c) 45%,#dbeafe))}
+.meter i{background:linear-gradient(90deg,var(--c),color-mix(in oklab,var(--c) 45%,#dbeafe))}
+.cards .box.cat{position:relative;overflow:hidden;border-top-width:1px;padding-top:20px;--g:linear-gradient(90deg,var(--c),color-mix(in oklab,var(--c) 45%,#dbeafe))}
+.cat::before,.grand::before{content:"";position:absolute;left:0;right:0;top:0;height:7px;background:var(--g)}
+.grand{position:relative;overflow:hidden;padding-top:20px;--g:linear-gradient(90deg,var(--c0),#8b5cf6 35%,#38bdf8 70%,var(--c1))}
 .fab{position:static;transform:none;display:block;margin:18px auto 0;border-radius:99px;background:linear-gradient(120deg,#4f46e5,#5b6cf0);color:#fff;border:1px solid #8f95ff;box-shadow:0 0 26px rgba(99,102,241,.55)}
 </style>
 <style>:root{padding-block:env(safe-area-inset-top,0px) env(safe-area-inset-bottom,0px)}body{margin:0;min-height:100vh}[hidden]{display:none!important}</style>
@@ -180,7 +196,7 @@ button.tag:disabled{opacity:1}
  <div class="hero">
   <div class="when">
    <div class="row months"><button id="prev" aria-label="Mese precedente">‹</button><div class="title"><h1 id="mname"></h1><input type="month" id="month" aria-label="Scegli il mese"></div><button id="next" aria-label="Mese successivo">›</button></div>
-   <div class="chips"><button class="quiet" id="lock"></button><span id="status" role="status">Carico i dati…</span></div>
+   <div class="chips"><button class="quiet" id="lock"></button><span id="status" role="status" hidden></span></div>
   </div>
   <div class="money"><b id="tot"></b><span class="trend" id="trend" hidden></span></div>
   <div class="counts"><span id="count"></span></div>
@@ -210,20 +226,22 @@ const el=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const[
 const copy=o=>JSON.parse(JSON.stringify(o));
 const now=new Date();
 let ym=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
-let voci=copy(DEF),month={days:{}},db=null,unsub=null,ready={v:false,m:false},selecting=false,sel=new Set(),lockAsk=false,scrolled=false,view="cal";
+let voci=copy(DEF),month={days:{}},db=null,unsub=null,ready={v:false,m:false},selecting=false,sel=new Set(),scrolled=false,view="cal";
 const hist={};
 const pending={},busy={},timers={};
 
-function status(t,w){$("status").textContent=t||"Salvato";$("status").className=w?"warn":""}
+function status(t,w){const e=$("status");e.textContent=w?t:"Salvato";e.className=w?"warn":"";e.hidden=!w&&!month.exported}
 function save(path,data){
- if(!db)return;
+ if(path.startsWith("app/m-")&&!data.keepExport){delete month.exported;delete data.exported}
+ delete data.keepExport;
+ if(!db){status("");return}
  pending[path]=copy(data);status("Salvo…");
  clearTimeout(timers[path]);timers[path]=setTimeout(()=>flush(path),400);
 }
 async function flush(path){
  if(busy[path]||!pending[path])return;
  busy[path]=true;const data=pending[path];delete pending[path];
- try{await db.doc(path).set(data);if(!pending[path])status("Salvato")}
+ try{await db.doc(path).set(data);if(!pending[path])status("")}
  catch(e){if(!pending[path])pending[path]=data;status("Non salvato. Controlla la connessione e modifica di nuovo una voce.",true);busy[path]=false;return}
  busy[path]=false;flush(path);
 }
@@ -243,7 +261,7 @@ function listen(path,key,apply){
 function openMonth(v){
  if(!/^\d{4}-\d{2}$/.test(v))return;
  Object.keys(pending).forEach(flush);
- ym=v;$("month").value=v;month={days:{}};selecting=false;sel.clear();lockAsk=false;if($("dlg").open)$("dlg").close();
+ ym=v;$("month").value=v;month={days:{}};selecting=false;sel.clear();if($("dlg").open)$("dlg").close();
  if(unsub)unsub();
  if(db){ready.m=false;status("Carico i dati…");const key=v;
   unsub=listen("app/m-"+key,"m",d=>{if(key===ym)month=d&&d.days?d:{days:{}}});}
@@ -372,13 +390,9 @@ function renderDays(){
  const box=$("days");const[y,m]=ym.split("-").map(Number);const t=totals(),hol=holidays(y);
  box.replaceChildren();box.className=selecting?"selecting":"";
  const off=frozen(),today=new Date();
- let col=0;
  for(let n=1;n<=t.last;n++){
-  const d=day(n),w=new Date(y,m-1,n).getDay(),work=d.items.length>0,span=work?2:1;
+  const d=day(n),w=new Date(y,m-1,n).getDay(),work=d.items.length>0;
   const isToday=y===today.getFullYear()&&m===today.getMonth()+1&&n===today.getDate();
-  /* la card larga non ci sta: casella vuota e si va a capo, l'ordine resta 1-31 */
-  if(col+span>3){box.append(el("div",{className:"ghost"+(3-col===2?" two":""),ariaHidden:"true"},"•"));col=0}
-  col=(col+span)%3;
   const row=el("div",{className:"day"+(work?" wide work":"")+(w===0||hol.has(m+"-"+n)?" sun":w===6?" sat":"")+(isToday?" today":"")+(off?" locked":"")+(sel.has(n)?" sel":"")});
   const mid=el("div",{className:"mid"});
   if(isToday)mid.append(el("span",{className:"pill"},"Oggi"));
@@ -401,6 +415,7 @@ function renderDays(){
   if(selecting){row.tabIndex=0;row.setAttribute("role","checkbox");row.setAttribute("aria-checked",String(sel.has(n)));row.id="day"+n;
    row.onclick=()=>{sel.has(n)?sel.delete(n):sel.add(n);render()};
    row.onkeydown=e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();row.onclick()}}}
+  if(matchMedia("(min-width:700px)").matches){const c=Math.min(2,Math.floor((n-1)/10));row.style.gridColumn=c+1;row.style.gridRow=n-c*10}
   box.append(row);
   if(isToday&&!scrolled&&ready.m&&view==="cal"){scrolled=true}
  }
@@ -411,12 +426,11 @@ function renderTools(){
  const off=!(ready.v&&ready.m);
  bulk.hidden=!selecting;$("add").hidden=selecting;$("add").disabled=!ready.v;
  lock.disabled=off;
- lock.textContent=lockAsk?(locked()?"Confermi la riapertura?":"Confermi? Si blocca"):(locked()?"Riapri mese":"Mese completo");
- box.append(el("span",{className:"info"},locked()?"✅ Mese completo":""));
- if(!locked())box.append(el("button",{id:"multi",disabled:off,onclick:()=>{selecting=!selecting;sel.clear();render()}},selecting?"Annulla":"Seleziona"));
+ lock.textContent=locked()?"✅ Completo · Riapri":"Mese completo";
+ if(!locked())box.append(el("button",{id:"multi",disabled:off,onclick:()=>{selecting=!selecting;sel.clear();render()}},selecting?"Annulla selezione":"Seleziona più giorni"));
  const ex=el("button",{id:"export",disabled:off,onclick:exportMonth});
  ex.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4M6 11H5v9h14v-9h-1"/></svg>Esporta';
- box.prepend(box.querySelector(".info"),ex);
+ box.append(ex);
  if(bulk.hidden)return;
  bulk.append(el("span",{},sel.size+(sel.size===1?" giorno":" giorni")),el("button",{id:"bulkgo",className:"primary",disabled:!sel.size,onclick:()=>chooseActivity(sel.size+" giorni",voci.list[0]?.id??"",id=>{
   for(const n of sel){const c=copy(day(n));c.items=id?[snap(id)]:[];if(!c.items.length&&!c.t)delete month.days[n];else month.days[n]=c}
@@ -457,11 +471,12 @@ function makePdf(t){
 }
 let downloads=null;
 async function exportMonth(){
- const name=monthName()+".pdf",blob=makePdf(totals());
- if(downloads){try{await downloads.save({filename:name,data:blob})}catch(e){status("PDF non salvato.",true)}return}
+ const name=monthName()+".pdf",blob=makePdf(totals()),key=ym,data=month;
+ const done=()=>{if(key!==ym)return;month.exported=true;save("app/m-"+key,{...month,keepExport:true});render()};
+ if(downloads){try{await downloads.save({filename:name,data:blob});done()}catch(e){status("PDF non salvato.",true)}return}
  const file=new File([blob],name,{type:"application/pdf"});
- if(navigator.maxTouchPoints>1&&navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==="AbortError")return}}
- const a=el("a",{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();a.remove();
+ if(navigator.maxTouchPoints>1&&navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]});done();return}catch(e){if(e.name==="AbortError")return}}
+ const a=el("a",{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();a.remove();done();
 }
 function stale(){
  return Object.values(month.days).some(d=>d.items.some(it=>{const v=voci.list.find(x=>x.id===it.v);return v&&v.n===it.n&&v.p!==it.p}));
@@ -494,7 +509,7 @@ function renderSum(){
  const goal=voci.goal||0;
  const legend=el("div",{className:"legend"});
  for(const p of list){const dot=el("span",{className:"dot"});dot.style.setProperty("--c",p.color);legend.append(el("span",{},dot,p.name))}
- box.append(el("div",{className:"box grand"},
+ box.append(el("div",{className:"box grand grad"},
   el("div",{className:"info"},el("h2",{},"Totale "+monthName()),el("div",{className:"mut"},`${t.worked} ${t.worked===1?"giorno registrato":"giorni registrati"} • `+(goal?`Obiettivo mensile ${Math.round(t.total/goal*100)}%`:"Obiettivo non impostato"))),
   el("div",{className:"split"},meter(list.map(p=>[t.total?p.amount/t.total:0,p.color])),legend),
   el("div",{className:"total-n"},el("span",{className:"amount"},eur(t.total)),spark(series(t.total).map(x=>x.v)))));
@@ -522,13 +537,18 @@ function render(){
  $("cal").hidden=view!=="cal";$("stats").hidden=view!=="stats";
  document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.view===view)));
  const f=document.activeElement&&document.activeElement.id;
+ if($("status").className!=="warn")status("");
  renderTools();renderDays();renderSum();renderStats();
  if(view==="stats")$("bulk").hidden=true;
  if(!$("dlg").open&&f&&$(f))$(f).focus({preventScroll:true});
 }
-document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{view=b.dataset.view;selecting=false;sel.clear();lockAsk=false;render()});
+document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{view=b.dataset.view;selecting=false;sel.clear();render()});
 $("add").onclick=editVoci;
-$("lock").onclick=()=>{if(!lockAsk){lockAsk=true;render();return}lockAsk=false;if(locked())delete month.locked;else{month.locked=true;selecting=false;sel.clear()}save("app/m-"+ym,month);render()};
+$("lock").onclick=()=>{const open=locked();
+ dialog(open?"Riaprire "+monthName()+"?":"Completare "+monthName()+"?",
+  el("p",{},open?"Il mese torna modificabile.":"Il mese viene bloccato. Potrai riaprirlo."),
+  [btn("Annulla",closeDlg),btn("OK",()=>{closeDlg();if(open)delete month.locked;else{month.locked=true;selecting=false;sel.clear()}save("app/m-"+ym,month);render()},"primary")]);
+};
 $("prev").onclick=()=>shift(-1);$("next").onclick=()=>shift(1);
 $("month").onchange=e=>openMonth(e.target.value);
 $("month").onclick=e=>{try{e.target.showPicker()}catch(x){}};
